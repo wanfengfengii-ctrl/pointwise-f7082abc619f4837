@@ -2,6 +2,7 @@ import json
 import re
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from email import policy
 from email.parser import BytesParser
 from html import escape
@@ -38,6 +39,35 @@ def fields(value, names, label):
     if not isinstance(value, dict) or value.keys() != set(names.split()):
         raise Problem(422, f'{label}字段无效')
     return value
+
+
+def fields_optional(value, required, optional, label):
+    """Accept exactly the required keys plus an allowed set of optional keys."""
+    want = set(required.split())
+    allow = want | set(optional.split())
+    if not isinstance(value, dict) or not want <= set(value) <= allow:
+        raise Problem(422, f'{label}字段无效')
+    return value
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
+def iso_time(value):
+    return value.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def parse_time(value, label='时间'):
+    if not isinstance(value, str) or not value.strip():
+        raise Problem(422, f'{label}无效')
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace('Z', '+00:00'))
+    except ValueError as exc:
+        raise Problem(422, f'{label}无效') from exc
+    if parsed.tzinfo is None:
+        raise Problem(422, f'{label}须包含时区')
+    return parsed.astimezone(timezone.utc)
 
 
 def json_text(value):

@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from course.manifest import expected_items
+from course.sameframe import guard_for
 from project import Problem
 
 
@@ -46,3 +47,21 @@ def verify_receipt_scope(manifest, receipt):
             if result.question != question['question'] or result.answer not in codes:
                 raise Problem(409, '分项原据与冻结题目不符')
     return source
+
+
+def verify_report_scope(manifest, report):
+    """Confirm a closure report names a guarded blind-review seat of this release."""
+    if report['course_id'] != manifest.course_id:
+        raise Problem(409, '同片关闭报告所属课程不符')
+    key = ('review', report['packet_id'], report['item'])
+    assignment = next((item for item in expected_items(manifest) if item.key == key), None)
+    if assignment is None or assignment.participant != report['participant']:
+        raise Problem(409, '同片关闭报告不对应发行中的盲评事项')
+    guard = guard_for(manifest.guards, assignment.participant, assignment.photo_id)
+    if guard is None:
+        raise Problem(409, '该盲评事项没有同片保护')
+    if report['method'] != guard.method:
+        raise Problem(409, '同片关闭报告的方式与发行不符')
+    if guard.closes_at is not None and report['closes_at'] != guard.closes_at:
+        raise Problem(409, '同片关闭报告的到期与发行不符')
+    return assignment

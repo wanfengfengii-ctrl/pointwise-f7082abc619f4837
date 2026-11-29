@@ -1,7 +1,8 @@
 from catalog.media import decode_image, encode_image, load_image
 from catalog.preview import build_anonymous_preview
 from course.rubric import freeze_rubric
-from project import Problem, fields, identifier, json_object, json_text, members, text
+from course.sameframe import guard_for, normalize_guard
+from project import (Problem, fields, fields_optional, identifier, json_object, json_text, members, text)
 
 
 PACKET_TABLE = '''CREATE TABLE IF NOT EXISTS local_packets (
@@ -11,6 +12,16 @@ PACKET_TABLE = '''CREATE TABLE IF NOT EXISTS local_packets (
     body TEXT NOT NULL,
     PRIMARY KEY (release_id, packet_id, role)
 )'''
+
+
+def _guard_view(manifest, assignment):
+    guard = guard_for(manifest.guards, assignment.participant, assignment.photo_id)
+    return guard.view() if guard is not None else None
+
+
+def _item_guard(manifest, assignment):
+    view = _guard_view(manifest, assignment)
+    return {'guard': view} if view is not None else {}
 
 
 def _packet(manifest, assignments, role, items):
@@ -25,6 +36,7 @@ def build_review_packet(connection, manifest, assignments, revisions):
         revision = revisions[assignment.photo_id]
         preview = build_anonymous_preview(connection, revision)
         items.append({'item': assignment.item, 'participant': assignment.participant,
+                      **_item_guard(manifest, assignment),
                       'image': preview.to_dict(),
                       'questions': manifest.photo(assignment.photo_id)['questions']})
     return _packet(manifest, assignments, 'review', items)
@@ -35,6 +47,7 @@ def build_demo_packet(connection, manifest, assignments, revisions):
     for assignment in assignments:
         revision = revisions[assignment.photo_id]
         items.append({'item': assignment.item, 'participant': assignment.participant,
+                      **_item_guard(manifest, assignment),
                       'revision': revision.revision, 'notes': revision.notes,
                       'image': encode_image(load_image(connection, revision.image_digest))})
     return _packet(manifest, assignments, 'demo', items)
@@ -42,6 +55,12 @@ def build_demo_packet(connection, manifest, assignments, revisions):
 
 def encode_packet(packet):
     return json_text(packet)
+
+
+def _decode_guard(value):
+    if value is None:
+        return None
+    return normalize_guard(value, '同片保护')
 
 
 def decode_seat_packet(payload, role):
@@ -56,14 +75,15 @@ def decode_seat_packet(payload, role):
     normalized = []
     seen = set()
     for item in members(data['items'], '分席事项'):
-        names = 'item participant image questions' if role == 'review' else 'item participant image revision notes'
-        fields(item, names, '分席事项')
+        base = 'item participant image questions' if role == 'review' else 'item participant image revision notes'
+        fields_optional(item, base, 'guard', '分席事项')
         code = identifier(item['item'], '片号')
         identifier(item['participant'], '参与者')
         if code in seen:
             raise Problem(422, '同一材料含重复事项')
         seen.add(code)
-        row = dict(item, image=encode_image(decode_image(item['image'])))
+        row = dict(item, guard=_decode_guard(item.get('guard')),
+                   image=encode_image(decode_image(item['image'])))
         if role == 'review':
             row['questions'] = [question.to_dict() for question in freeze_rubric(item['questions'])]
         else:

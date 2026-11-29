@@ -3,18 +3,26 @@ from feedback.intake import ReceiptStore, read_receipt_status, receive_receipt, 
 from project import LocalHandler, Problem, fields, html, identifier, link, local_server, url, workbench_main
 
 
+def _seat(assignment):
+    return f'{html(assignment["role"])} / {html(assignment["packet_id"])} / {html(assignment["item"])}'
+
+
 def render_receipt_status(status):
     release_id = status['release_id']
-    missing = ''.join(f'<li>{html(row["role"])} / {html(row["packet_id"])} / {html(row["item"])}</li>'
-                      for row in status['missing'])
-    notices = {'received': '已收原执。', 'duplicate': '已收过该原执。'}
+    missing = ''.join(f'<li>欠 {_seat(row)}</li>' for row in status['missing'])
+    pending = ''.join(f'<li>待核 {_seat(row)}</li>' for row in status['pending'])
+    closed = ''.join(f'<li>闭卷未交 {_seat(row)}</li>' for row in status['closed_unsubmitted'])
+    notices = {'received': '已收原据。', 'duplicate': '已收过该原据。'}
     notice = notices.get(status.get('status'), '')
-    progress = '<ul>' + missing + '</ul>' if missing else '<p>原执齐全，可以签册。</p>'
-    return (f'<p>{notice}已收 {status["received"]} 项，欠 {len(status["missing"])} 项。</p>{progress}'
-            f'<form method="post" enctype="multipart/form-data" action="{url("class", release_id, "receipts")}">'
-            '<label>原执文件 <input type="file" name="receipt" accept=".json,application/json" required></label>'
-            '<button>收取原执</button></form>'
-            f'<form method="post" action="{url("class", release_id, "issue")}"><button>签出或领取讲评册</button></form>')
+    items = missing + pending + closed
+    summary = (f'<p>{notice}已收 {status["received"]} 项，欠 {len(status["missing"])} 项，'
+               f'待核 {len(status["pending"])} 项，闭卷未交 {len(status["closed_unsubmitted"])} 项。</p>')
+    progress = ('<ul>' + items + '</ul>') if items else '<p>原执齐全，可以签册。</p>'
+    return (summary + progress
+            + f'<form method="post" enctype="multipart/form-data" action="{url("class", release_id, "receipts")}">'
+              '<label>原据文件 <input type="file" name="receipt" accept=".json,application/json" required></label>'
+              '<button>收取原据</button></form>'
+            + f'<form method="post" action="{url("class", release_id, "issue")}"><button>签出或领取讲评册</button></form>')
 
 
 def _origin(source):
@@ -32,6 +40,9 @@ def render_booklet(booklet):
             rows.append(f'<h3>实际作答</h3>{_origin(review["source"])}<ol>{results}</ol>')
         for demo in photo['demonstrations']:
             rows.append(f'<h3>实际示范</h3>{_origin(demo["source"])}<p class="notes">{html(demo["notes"])}</p>')
+        for closed in photo.get('closed', []):
+            rows.append(f'<h3>闭卷未交</h3><p>席单 {html(closed["packet_id"])} · '
+                        f'{html(closed["participant"])} · {html(closed["basis"])}</p>')
         sections.append(f'<article><h2>原片 {html(photo["photo_id"])} · 修订 {photo["revision"]}</h2>'
                         + ''.join(rows) + '</article>')
     return (f'<p>{html(booklet.title)} · 发行 {html(booklet.release_id)}</p>'

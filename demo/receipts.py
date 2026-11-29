@@ -1,6 +1,6 @@
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 
-from project import Problem, fields, identifier, json_object, json_text, text
+from project import Problem, fields_optional, identifier, json_object, json_text, text
 
 
 DEMO_RECEIPT_TABLE = '''CREATE TABLE IF NOT EXISTS demo_receipts (
@@ -24,10 +24,17 @@ class DemoReceipt:
     participant: str
     revision: int
     notes: str
+    basis: str = None
     role = 'demo'
 
     def to_dict(self):
-        return {'version': 1, 'role': self.role, **asdict(self)}
+        body = {'version': 1, 'role': self.role, 'receipt_id': self.receipt_id, 'operation': self.operation,
+                'course_id': self.course_id, 'release_id': self.release_id, 'packet_id': self.packet_id,
+                'item': self.item, 'participant': self.participant, 'revision': self.revision,
+                'notes': self.notes}
+        if self.basis is not None:
+            body['basis'] = self.basis
+        return body
 
 
 def encode_demo_receipt(receipt):
@@ -36,13 +43,16 @@ def encode_demo_receipt(receipt):
 
 def decode_demo_receipt(payload):
     keys = 'receipt_id operation course_id release_id packet_id item participant'
-    data = fields(json_object(payload), 'version role revision notes ' + keys, '示范原执')
+    data = fields_optional(json_object(payload), 'version role revision notes ' + keys, 'basis', '示范原执')
     if type(data['version']) is not int or data['version'] != 1 or data['role'] != 'demo':
         raise Problem(422, '无效的示范原执种类或版本')
     identity = {key: identifier(data[key], key) for key in keys.split()}
     if type(data['revision']) is not int or data['revision'] < 1:
         raise Problem(422, '示范原执修订号无效')
-    return DemoReceipt(**identity, revision=data['revision'], notes=text(data['notes'], '实显说明'))
+    basis = data.get('basis')
+    if basis is not None:
+        basis = text(basis, '同片保护依据', 200)
+    return DemoReceipt(**identity, revision=data['revision'], notes=text(data['notes'], '实显说明'), basis=basis)
 
 
 def find_demo_receipt(connection, operation):

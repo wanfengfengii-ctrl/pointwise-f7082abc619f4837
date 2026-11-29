@@ -2,7 +2,8 @@ from dataclasses import dataclass
 
 from course.assignments import allocate_photo_aliases, compile_assignments
 from course.rubric import freeze_rubric
-from project import Problem, fields, identifier, json_object, json_text, members, text
+from course.sameframe import validate_same_frame
+from project import Problem, fields, fields_optional, identifier, json_object, json_text, members, text
 
 
 @dataclass(frozen=True)
@@ -12,11 +13,15 @@ class ReleaseManifest:
     title: str
     photos: tuple
     assignments: tuple
+    guards: tuple = ()
 
     def to_dict(self):
-        return {'version': 1, 'release_id': self.release_id, 'course_id': self.course_id,
+        body = {'version': 1, 'release_id': self.release_id, 'course_id': self.course_id,
                 'title': self.title, 'photos': list(self.photos),
                 'assignments': [item.to_dict() for item in self.assignments]}
+        if self.guards:
+            body['guards'] = [guard.to_dict() for guard in self.guards]
+        return body
 
     def photo(self, photo_id):
         for photo in self.photos:
@@ -25,12 +30,12 @@ class ReleaseManifest:
         raise Problem(409, '发行中没有该原片')
 
 
-def build_manifest(release_id, draft, revisions, rubrics, aliases, assignments):
+def build_manifest(release_id, draft, revisions, rubrics, aliases, assignments, guards=()):
     photos = tuple({'photo_id': revision.photo_id, 'revision': revision.revision,
                     'alias': aliases[revision.photo_id],
                     'questions': [question.to_dict() for question in rubrics[revision.photo_id]]}
                    for revision in revisions)
-    return ReleaseManifest(release_id, draft.course_id, draft.title, photos, assignments)
+    return ReleaseManifest(release_id, draft.course_id, draft.title, photos, assignments, tuple(guards))
 
 
 def encode_manifest(manifest):
@@ -38,7 +43,8 @@ def encode_manifest(manifest):
 
 
 def decode_manifest(payload):
-    data = fields(json_object(payload), 'version release_id course_id title photos assignments', '发行清单')
+    data = fields_optional(json_object(payload),
+                           'version release_id course_id title photos assignments', 'guards', '发行清单')
     if type(data['version']) is not int or data['version'] != 1:
         raise Problem(422, '不支持该发行清单版本')
     release_id = identifier(data['release_id'], '发行号')
@@ -60,8 +66,21 @@ def decode_manifest(payload):
     assignments = compile_assignments([{k: v for k, v in row.items() if k != 'item'} for row in entries], aliases)
     if any(entry != item.to_dict() for entry, item in zip(entries, assignments)):
         raise Problem(422, '发行事项与匿名映射不符')
-    return ReleaseManifest(release_id, course_id, title, tuple(photos), assignments)
+    guards = validate_same_frame(data.get('guards', []))
+    review_seats = {(assignment.participant, assignment.photo_id)
+                    for assignment in assignments if assignment.role == 'review'}
+    for guard in guards:
+        if guard.key not in review_seats:
+            raise Problem(422, '同片保护须对应同一学员同一原片的盲评事项')
+    return ReleaseManifest(release_id, course_id, title, tuple(photos), assignments, guards)
 
 
 def expected_items(manifest):
     return manifest.assignments
+
+
+def guarded_assignment(manifest, participant, photo_id):
+    for assignment in manifest.assignments:
+        if (assignment.participant, assignment.photo_id) == (participant, photo_id) and assignment.role == 'review':
+            return assignment
+    return None

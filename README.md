@@ -44,11 +44,11 @@ python3 -B -m feedback.pages --db classroom-run/feedback.sqlite serve --port 876
 
 ## 录入、课稿与材料
 
-`course.release` 提供 `record-photo PHOTO FILE NOTES`、`preview PHOTO REVISION`、`save-draft FILE`、`release-course COURSE`、`export RELEASE DIRECTORY`。均需先给出 `--db`。照片文件接受最多 1 MiB 的 PNG，支持每边最多 1024 像素的 8 位非交错灰度或真彩图面，可带透明通道。样例的 `.b64` 文件是同样的 PNG 字节经 Base64 存储。教师应在录入前准备好可匿名使用的可见图面。录入校验像素流并去除可省略的附加块。匿名预览返回图面媒体类型和 Base64，盲评材料只包含匿名片、参与者及冻结题目，网页作答前显示题目和候选项。
+`course.release` 提供 `record-photo PHOTO FILE NOTES`、`preview PHOTO REVISION`、`save-draft FILE`、`release-course COURSE`、`close-guard RELEASE PARTICIPANT PHOTO_ID DIRECTORY`、`export RELEASE DIRECTORY`。均需先给出 `--db`。照片文件接受最多 1 MiB 的 PNG，支持每边最多 1024 像素的 8 位非交错灰度或真彩图面，可带透明通道。样例的 `.b64` 文件是同样的 PNG 字节经 Base64 存储。教师应在录入前准备好可匿名使用的可见图面。录入校验像素流并去除可省略的附加块。匿名预览返回图面媒体类型和 Base64，盲评材料只包含匿名片、参与者及冻结题目，网页作答前显示题目和候选项。
 
-`save-draft` 读入一个含 `course_id`、`title`、`photos`、`assignments` 的 JSON 对象。题目和分席安排的格式见 `samples/classroom.json`。正式课稿的每张照片还需明确正整数 `revision`。原片号、席单号、课稿号、参与者编号、题号和选项码使用字母、数字、连字符或下划线，首字符使用字母或数字，最长 96 字符。发布检查照片修订、题目、可接受选项、席别及事项范围后，一次写入完整发行和分席材料。新录入的修订由教师明确选入后才用于新课。
+`save-draft` 读入一个含 `course_id`、`title`、`photos`、`assignments` 的 JSON 对象，可另带 `guards` 列表。题目和分席安排的格式见 `samples/classroom.json`；同片保护的格式与关闭方式见 `SAME-FRAME.md`。正式课稿的每张照片还需明确正整数 `revision`。原片号、席单号、课稿号、参与者编号、题号和选项码使用字母、数字、连字符或下划线，首字符使用字母或数字，最长 96 字符。发布检查照片修订、题目、可接受选项、席别、事项范围及同片保护后，一次写入完整发行和分席材料。新录入的修订由教师明确选入后才用于新课。
 
-工作台重复启动保留课稿、发行、已领单和正式原执。同一材料重投按重复处理，同发行同席单内容冲突则拒绝。一个办理项只形成一条原执。办理号在本席库中绑定原请求，同号同参可复领，异参返回 409。盲评按冻结题序输出，每题须恰好有一个候选码，实答传输顺序可以不同。讲评按固定事项核收。重复原据只计一次，办理项已被不同原执覆盖时拒绝收件。正式册号对应持久化的签出视图。
+工作台重复启动保留课稿、发行、已领单、同片截止通知和正式原执。同一材料重投按重复处理，同发行同席单内容冲突则拒绝。一个办理项只形成一条原执。办理号在本席库中绑定原请求，同号同参可复领，异参返回 409。盲评按冻结题序输出，每题须恰好有一个候选码，实答传输顺序可以不同。讲评按固定事项核收。重复原据只计一次，办理项已被不同原执覆盖时拒绝收件。正式册号对应持久化的签出视图。同片保护关闭后，迟到首交返回 409，演示席未装入截止通知前不揭示同片拍摄说明。
 
 ## HTTP 契约
 
@@ -56,14 +56,15 @@ python3 -B -m feedback.pages --db classroom-run/feedback.sqlite serve --port 876
 
 | 工作台 | 入口 | 输入及结果 |
 | --- | --- | --- |
-| 盲评 | `GET /review/{release}/{packet}/{alias}` | 本地匿名表单或已交状态。匿名图面从 `/image/{release}/{packet}/{alias}` 取用。 |
-| 盲评 | `POST /review/{release}/{packet}/{alias}` | JSON 含 `operation` 和 `answers`，其中 `answers` 为 `[题号, 选项码]` 对的列表。网页表单用 `operation` 和每题的 `answer.{题号}`。 |
+| 盲评 | `GET /review/{release}/{packet}/{alias}` | 本地匿名表单或已交/已关闭状态，带同片保护关闭依据。匿名图面从 `/image/{release}/{packet}/{alias}` 取用。 |
+| 盲评 | `POST /review/{release}/{packet}/{alias}` | JSON 含 `operation` 和 `answers`，其中 `answers` 为 `[题号, 选项码]` 对的列表。网页表单用 `operation` 和每题的 `answer.{题号}`。首交资格关闭后的首次提交返回 409 且不留原执。 |
 | 盲评 | `GET /review-receipts/{operation}` | 复领原结果，追加 `/download` 下载原执文件。 |
-| 示范 | `GET` 或 `POST /demo/{release}/{packet}` | GET 列本单可办理事项，POST 接收 `item` 和 `operation`，出示已保存的正文。 |
+| 盲评 | `GET /closure-report/{release}/{packet}/{item}` | 资格关闭后按席单坐标出具同片关闭报告，追加 `/download` 下载。 |
+| 示范 | `GET` 或 `POST /demo/{release}/{packet}` | GET 列本单事项及 `待办`/`可揭示`/`已出示` 状态与依据，POST 接收 `item` 和 `operation`，仅在可揭示时出示已保存的正文。 |
 | 示范 | `GET /presentation/{operation}` | 复领出示结果，追加 `/image` 取图面或 `/download` 下载原执。 |
-| 讲评 | `GET /class/{release}` | 已收件数及具体欠项。 |
-| 讲评 | `POST /class/{release}/receipts` | 直接发送原执 JSON，或用 multipart 字段 `receipt` 上传原执文件。 |
+| 讲评 | `GET /class/{release}` | 已收件数、欠项、待核及闭卷未交。 |
+| 讲评 | `POST /class/{release}/receipts` | 直接发送原执或同片关闭报告 JSON，或用 multipart 字段 `receipt` 上传文件。 |
 | 讲评 | `POST /class/{release}/issue` | 齐件签册，已签时领取原册。 |
 | 讲评 | `GET /booklets/{booklet_id}` | 按册号查签出内容。 |
 
-无效作答、图面或资料返回 422。错席、错片、同号异参、串课、原执冲突或欠件签册返回 409。未知查阅原号返回 404。馆务录入和发行的 Python 入口使用相同业务状态码，命令行将错误转换为非零退出。分席单及原执通过本机可信文件交接，持有相应库和文件的助教按各自角色办理。
+无效作答、图面、资料或同片截止通知格式返回 422。错席、错片、同号异参、串课、原执冲突、欠件或待核签册、向讲评台提交同片截止通知返回 409。未知查阅原号返回 404。馆务录入和发行的 Python 入口使用相同业务状态码，命令行将错误转换为非零退出。分席单及原执通过本机可信文件交接，持有相应库和文件的助教按各自角色办理。

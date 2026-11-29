@@ -8,14 +8,15 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, Request, build_opener
 
+from catalog.intake import record_photo
 from catalog.media import read_image_file
-from course.release import ReleaseStore, export_release_materials, prepare_sample
-from demo.admission import DemoAdmissions, import_demo_packet
+from course.release import ReleaseStore, export_release_materials, prepare_sample, publish_course
+from demo.admission import DemoAdmissions, import_demo_material, import_demo_packet
 from demo.pages import serve_demo
 from feedback.intake import ReceiptStore, register_release_manifest
 from feedback.pages import serve_feedback
 from project import database, json_text
-from review.admission import ReviewAdmissions, import_review_packet
+from review.admission import ReviewAdmissions, import_review_material, import_review_packet
 from review.pages import serve_review
 
 
@@ -86,8 +87,60 @@ class Classroom:
         self.release_id = self.manifest.release_id
         self.paths = self.export(self.release_id)
 
+    def _revision_with_notes(self, photo_id, notes):
+        from project import Problem
+        try:
+            latest = self.office.revisions.latest_revision(photo_id)
+        except Problem:
+            return None
+        return latest.revision if latest.notes == notes else None
+
     def export(self, release_id):
         return export_release_materials(self.office, release_id, self.directory / 'materials')
+
+    def prepare_same_frame(self, guards, sample='same-frame.json'):
+        """Record the same-frame sample, publish a guarded release, export and load it."""
+        source = json.loads((SAMPLES / sample).read_bytes())
+        recorded = {}
+        for entry in source['images']:
+            existing = self._revision_with_notes(entry['photo_id'], entry['notes'])
+            if existing is not None:
+                recorded[entry['photo_id']] = existing
+                continue
+            result = record_photo(self.office.revisions, entry['photo_id'],
+                                  read_image_file(SAMPLES / entry['image']), entry['notes'])
+            recorded[result['photo_id']] = result['revision']
+        draft = source['draft']
+        draft['photos'] = [dict(photo, revision=recorded[photo['photo_id']]) for photo in draft['photos']]
+        draft['guards'] = guards
+        self.office.drafts.save_draft(draft)
+        manifest = publish_course(self.office, draft['course_id'])
+        self.release_id = manifest.release_id
+        self.manifest = manifest
+        self.paths = self.export(manifest.release_id)
+        self.load()
+        return manifest
+
+    def import_review_closure(self, path):
+        return import_review_material(self.review, Path(path).read_bytes())
+
+    def import_demo_closure(self, path):
+        return import_demo_material(self.demo, Path(path).read_bytes())
+
+    def close_same_frame(self, participant='lin', photo_id='07'):
+        from course.release import export_closure_notices
+        result = export_closure_notices(self.office, self.release_id, participant, photo_id,
+                                        self.directory / 'closed')
+        self.import_review_closure(result['files']['review'])
+        self.import_demo_closure(result['files']['demo'])
+        return result
+
+    def write_guarded_sample(self, *guards, filename='same-frame-guarded.json'):
+        source = json.loads((SAMPLES / 'same-frame.json').read_bytes())
+        source['draft']['guards'] = list(guards)
+        path = self.directory / filename
+        path.write_text(json_text(source) + '\n', encoding='utf-8')
+        return path
 
     def load(self, paths=None):
         paths = self.paths if paths is None else paths
@@ -147,7 +200,8 @@ class ClassroomCase(TestCase):
 
     def count(self, store, table):
         if table not in {'images', 'photo_revisions', 'drafts', 'releases', 'release_packets', 'local_packets',
-                         'review_receipts', 'demo_receipts', 'received_receipts', 'booklets'}:
+                         'review_receipts', 'demo_receipts', 'received_receipts', 'booklets',
+                         'closure_notices', 'closure_reports'}:
             raise ValueError(table)
         with database(store.path) as connection:
             return connection.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]

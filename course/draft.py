@@ -1,6 +1,6 @@
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
-from project import Problem, database, fields, identifier, install, json_object, json_text, text
+from project import Problem, database, fields_optional, identifier, install, json_object, json_text, text
 
 
 DRAFT_TABLE = '''CREATE TABLE IF NOT EXISTS drafts (
@@ -15,6 +15,7 @@ class CourseDraft:
     title: str
     photos: list
     assignments: list
+    guards: list = field(default_factory=list)
 
     def to_dict(self):
         return asdict(self)
@@ -27,12 +28,16 @@ class DraftStore:
 
     def save_draft(self, payload):
         draft = payload.to_dict() if isinstance(payload, CourseDraft) else json_object(payload)
-        fields(draft, 'course_id title photos assignments', '课稿')
+        fields_optional(draft, 'course_id title photos assignments', 'guards', '课稿')
         identifier(draft['course_id'], '课稿号')
         text(draft['title'], '课名', 160)
         for key in ('photos', 'assignments'):
             if not isinstance(draft[key], list):
                 raise Problem(422, '课稿照片及分席安排须为列表')
+        if 'guards' not in draft:
+            draft = dict(draft, guards=[])
+        if not isinstance(draft['guards'], list):
+            raise Problem(422, '同片保护须为列表')
         try:
             body = json_text(draft)
         except (ValueError, TypeError) as exc:
