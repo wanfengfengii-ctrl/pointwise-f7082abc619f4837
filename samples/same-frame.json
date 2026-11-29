@@ -1,0 +1,24 @@
+{
+  "images": [
+    {"photo_id": "07", "image": "07.png.b64", "notes": "河桥暮色。压低曝光，保留桥灯周围的层次；斜向拉索把视线引向桥面。"},
+    {"photo_id": "08", "image": "08.png.b64", "notes": "活动室窗边。对窗框测光，在桌面保留柔和阴影；窗格形成偏左的视觉重心。"}
+  ],
+  "draft": {
+    "course_id": "same-frame",
+    "title": "桥东摄影课同片判读与示范",
+    "photos": [
+      {"photo_id": "07", "questions": [
+        {"question": "brightness", "prompt": "桥面附近的大部分区域偏亮还是偏暗？", "options": [{"code": "B1", "label": "偏亮"}, {"code": "B10", "label": "偏暗"}], "accepted": ["B10"]},
+        {"question": "composition", "prompt": "哪一种线条最能引导视线？", "options": [{"code": "C1", "label": "垂直线"}, {"code": "C2", "label": "斜线"}], "accepted": ["C2"]}
+      ]},
+      {"photo_id": "08", "questions": [
+        {"question": "composition", "prompt": "窗格在画面中的重心偏向哪边？", "options": [{"code": "C1", "label": "偏左"}, {"code": "C2", "label": "偏右"}], "accepted": ["C1"]}
+      ]}
+    ],
+    "assignments": [
+      {"role": "review", "packet_id": "blind-lin", "participant": "lin", "photo_id": "07"},
+      {"role": "demo", "packet_id": "show-lin", "participant": "lin", "photo_id": "07"},
+      {"role": "demo", "packet_id": "show-lin", "participant": "lin", "photo_id": "08"}
+    ]
+  }
+}
